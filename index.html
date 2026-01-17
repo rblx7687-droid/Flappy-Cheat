@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
+    <title>Flappy Cheat - Hard Pipes Fix</title>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background: #111; font-family: 'Arial', sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; touch-action: none; }
+        #game-container { position: relative; width: 320px; height: 480px; background: #70c5ce; border: 4px solid #333; }
+        canvas { display: block; }
+        .ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; pointer-events: none; }
+        .menu-card { background: rgba(255, 255, 255, 0.95); padding: 20px; border-radius: 15px; text-align: center; width: 240px; pointer-events: auto; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+        button { width: 100%; padding: 12px; margin: 8px 0; font-size: 16px; font-weight: bold; cursor: pointer; border: none; border-radius: 8px; color: white; background: #e67e22; }
+        .btn-blue { background: #3498db; }
+        .btn-red { background: #e74c3c; }
+        #cheat-panel { display: none; text-align: left; font-size: 12px; border-top: 1px solid #ccc; margin-top: 10px; padding-top: 10px; }
+        .cheat-row { display: flex; justify-content: space-between; margin: 5px 0; align-items: center; }
+        #pause-btn { position: absolute; top: 10px; right: 10px; width: 35px; height: 35px; background: rgba(0,0,0,0.4); color: white; border-radius: 5px; display: none; align-items: center; justify-content: center; cursor: pointer; z-index: 200; pointer-events: auto; font-weight: bold; }
+        #stats { position: absolute; top: 15px; left: 15px; color: white; font-weight: bold; text-shadow: 2px 2px 0 #000; z-index: 10; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="stats">
+        <div id="score-text" style="font-size: 32px;">0</div>
+        <div id="high-score-text" style="font-size: 14px; opacity: 0.8;">BEST: 0</div>
+    </div>
+    <div id="pause-btn">II</div>
+
+    <div id="main-menu" class="ui-layer">
+        <div class="menu-card">
+            <h1 id="menu-title" style="margin:0; font-size: 24px;">FLAPPY CHEAT</h1>
+            <p id="last-score" style="display:none; color: #d35400; font-weight: bold; margin: 10px 0;"></p>
+            <button onclick="startGame()">PLAY</button>
+            <button class="btn-blue" onclick="toggleCheats()">CHEATS</button>
+            <div id="cheat-panel">
+                <div class="cheat-row">Invincible <input type="checkbox" id="c-god"></div>
+                <div class="cheat-row">Tiny Bird <input type="checkbox" id="c-tiny"></div>
+                <div class="cheat-row">Hard Pipes <input type="checkbox" id="c-hard"></div>
+                <div class="cheat-row">Ghost Trail <input type="checkbox" id="c-ghost"></div>
+                <div class="cheat-row">Speed <input type="range" id="c-speed" min="1" max="8" value="3"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="pause-menu" class="ui-layer" style="display:none; background:rgba(0,0,0,0.4);">
+        <div class="menu-card">
+            <h2>PAUSED</h2>
+            <button onclick="resumeGame()">RESUME</button>
+            <button class="btn-red" onclick="quitToMenu()">QUIT TO MENU</button>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+canvas.width = 320; canvas.height = 480;
+
+let bird, pipes, score, frame, gameMode = 'MENU', trails = [];
+let highScore = localStorage.getItem('flappyBest') || 0;
+document.getElementById('high-score-text').innerText = "BEST: " + highScore;
+
+const birdCanvas = document.createElement('canvas');
+const bCtx = birdCanvas.getContext('2d');
+birdCanvas.width = 34; birdCanvas.height = 24;
+
+function drawBirdTexture(isGod) {
+    bCtx.clearRect(0,0,34,24);
+    bCtx.fillStyle = isGod ? '#FFD700' : '#f1c40f';
+    bCtx.fillRect(2, 6, 26, 16);
+    bCtx.strokeStyle = 'black'; bCtx.lineWidth = 2; bCtx.strokeRect(2, 6, 26, 16);
+    bCtx.fillStyle = 'white'; bCtx.fillRect(20, 8, 6, 6);
+    bCtx.fillStyle = 'black'; bCtx.fillRect(23, 10, 3, 3);
+    bCtx.fillStyle = '#e67e22'; bCtx.fillRect(24, 14, 8, 6);
+    bCtx.strokeRect(24, 14, 8, 6);
+    bCtx.fillStyle = 'rgba(255,255,255,0.6)'; bCtx.fillRect(6, 12, 10, 6);
+    bCtx.strokeRect(6, 12, 10, 6);
+}
+
+function init() {
+    bird = { x: 50, y: 200, w: 34, h: 24, v: 0, g: 0.25, jump: 4.8, rot: 0 };
+    pipes = []; trails = []; score = 0; frame = 0;
+    document.getElementById('score-text').innerText = "0";
+}
+
+function toggleCheats() {
+    const p = document.getElementById('cheat-panel');
+    p.style.display = p.style.display === 'block' ? 'none' : 'block';
+}
+
+function startGame() {
+    init(); gameMode = 'PLAYING';
+    document.getElementById('main-menu').style.display = 'none';
+    document.getElementById('pause-btn').style.display = 'flex';
+}
+
+function resumeGame() { gameMode = 'PLAYING'; document.getElementById('pause-menu').style.display = 'none'; }
+
+function quitToMenu() {
+    gameMode = 'MENU';
+    document.getElementById('pause-menu').style.display = 'none';
+    document.getElementById('pause-btn').style.display = 'none';
+    document.getElementById('main-menu').style.display = 'flex';
+    document.getElementById('menu-title').innerText = "FLAPPY CHEAT";
+    document.getElementById('last-score').style.display = 'none';
+}
+
+function endGame() {
+    gameMode = 'MENU';
+    if (score > highScore) {
+        highScore = score;
+        localStorage.setItem('flappyBest', highScore);
+        document.getElementById('high-score-text').innerText = "BEST: " + highScore;
+    }
+    document.getElementById('pause-btn').style.display = 'none';
+    document.getElementById('main-menu').style.display = 'flex';
+    document.getElementById('menu-title').innerText = "GAME OVER";
+    const ls = document.getElementById('last-score');
+    ls.innerText = "YOUR SCORE: " + score; ls.style.display = 'block';
+}
+
+document.getElementById('pause-btn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    if(gameMode === 'PLAYING') {
+        gameMode = 'PAUSED';
+        document.getElementById('pause-menu').style.display = 'flex';
+    }
+});
+
+function flap() { if(gameMode === 'PLAYING') bird.v = -bird.jump; }
+canvas.addEventListener('mousedown', flap);
+canvas.addEventListener('touchstart', (e) => { e.preventDefault(); flap(); }, {passive: false});
+window.addEventListener('keydown', (e) => { if(e.code === 'Space') flap(); });
+
+function update() {
+    if (gameMode !== 'PLAYING') return;
+    const isGod = document.getElementById('c-god').checked;
+    const isTiny = document.getElementById('c-tiny').checked;
+    const isHard = document.getElementById('c-hard').checked;
+    const speed = parseInt(document.getElementById('c-speed').value);
+
+    bird.w = isTiny ? 17 : 34; bird.h = isTiny ? 12 : 24;
+    bird.v += bird.g; bird.y += bird.v;
+    bird.rot = Math.min(Math.PI/4, Math.max(-Math.PI/4, bird.v * 0.12));
+
+    if (document.getElementById('c-ghost').checked && frame % 2 === 0) {
+        trails.push({x: bird.x, y: bird.y, w: bird.w, h: bird.h, rot: bird.rot, a: 0.5});
+    }
+    trails.forEach((t, i) => { t.a -= 0.02; if(t.a <= 0) trails.splice(i, 1); });
+
+    if (bird.y + bird.h > canvas.height || bird.y < 0) {
+        if (!isGod) { endGame(); return; }
+        else bird.y = bird.y < 0 ? 0 : canvas.height - bird.h;
+    }
+
+    if (frame % 100 === 0) {
+        let gap = 125;
+        let basePos = Math.random() * (canvas.height - gap - 120) + 60;
+        pipes.push({ x: canvas.width, y: basePos, w: 50, gap: gap, scored: false, offset: Math.random() * 100 });
+    }
+
+    for (let i = pipes.length - 1; i >= 0; i--) {
+        let p = pipes[i];
+        p.x -= speed;
+
+        // HARD MODE: Explicit vertical bobbing
+        let displayY = p.y;
+        if(isHard) {
+            displayY = p.y + Math.sin((frame + p.offset) / 15) * 40;
+        }
+        p.currentRenderY = displayY;
+
+        if (!isGod) {
+            if (bird.x < p.x + p.w && bird.x + bird.w > p.x &&
+                (bird.y < displayY || bird.y + bird.h > displayY + p.gap)) {
+                endGame(); return;
+            }
+        }
+        if (!p.scored && bird.x > p.x + p.w) {
+            score++; document.getElementById('score-text').innerText = score;
+            p.scored = true;
+        }
+        if (p.x + p.w < 0) pipes.splice(i, 1);
+    }
+    frame++;
+}
+
+function draw() {
+    ctx.fillStyle = "#70c5ce";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    pipes.forEach(p => {
+        ctx.fillStyle = "#2ecc71";
+        let y = p.currentRenderY || p.y;
+        ctx.fillRect(p.x, 0, p.w, y);
+        ctx.fillRect(p.x, y + p.gap, p.w, canvas.height);
+        ctx.strokeStyle = "#1b5e20"; ctx.lineWidth = 2;
+        ctx.strokeRect(p.x, 0, p.w, y);
+        ctx.strokeRect(p.x, y + p.gap, p.w, canvas.height);
+    });
+
+    trails.forEach(t => {
+        ctx.save();
+        ctx.globalAlpha = t.a;
+        ctx.translate(t.x + t.w/2, t.y + t.h/2);
+        ctx.rotate(t.rot);
+        ctx.drawImage(birdCanvas, -t.w/2, -t.h/2, t.w, t.h);
+        ctx.restore();
+    });
+
+    if (gameMode !== 'MENU' || frame > 0) {
+        const isGod = document.getElementById('c-god').checked;
+        ctx.save();
+        ctx.translate(bird.x + bird.w/2, bird.y + bird.h/2);
+        ctx.rotate(bird.rot);
+        if (isGod) { ctx.shadowBlur = 15; ctx.shadowColor = "gold"; }
+        drawBirdTexture(isGod);
+        ctx.drawImage(birdCanvas, -bird.w/2, -bird.h/2, bird.w, bird.h);
+        ctx.restore();
+    }
+    requestAnimationFrame(() => { update(); draw(); });
+}
+
+init();
+draw();
+</script>
+</body>
+</html>
